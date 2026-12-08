@@ -107,6 +107,15 @@ namespace Spintax.Core.Tests
         }
 
         [Fact]
+        public void An_unreferenced_null_context_value_still_renders_and_counts()
+        {
+            // The strip reads every value on entry; a null one rendered before it existed.
+            var context = new Dictionary<string, string> { ["k"] = null! };
+            Assert.Equal("Hi", Engine.Render("hi", new RenderOptions { Context = context }));
+            Assert.Equal(1, Engine.Combinations("hi", context));
+        }
+
+        [Fact]
         public void Neutralize_sentinels_inside_a_span_come_back_unchanged()
         {
             var s = Sentinels();
@@ -242,6 +251,28 @@ namespace Spintax.Core.Tests
             Assert.Equal("Start " + content + " end", pp);
             _log.WriteLine($"100k span: raw {rawMs:F1} ms, post-process {ppMs:F1} ms");
             Assert.True(rawMs < 5000 && ppMs < 5000, $"a 100k span must render in linear time: {rawMs} / {ppMs} ms");
+        }
+
+        [Fact]
+        public void A_100k_span_right_after_a_dot_token_candidate()
+        {
+            // The dot-token pattern takes surrogate pairs (astral letters), and a token IS a run of
+            // pairs: these put it against 400 004 units of one. The reference (0.14.0 dist): the
+            // dot before a span is a sentence end, `.a` before one is a dot token cut at the span.
+            var content = BigContent(100000);
+            Engine.Render("warm .a/!x!/ ./!y!/", new RenderOptions { Seed = "1" });
+
+            var sw = Stopwatch.StartNew();
+            var bare = Engine.Render("x ./!" + content + "!/ y");
+            var bareMs = sw.Elapsed.TotalMilliseconds;
+            sw.Restart();
+            var token = Engine.Render("x .a/!" + content + "!/ y");
+            var tokenMs = sw.Elapsed.TotalMilliseconds;
+
+            Assert.Equal("X. " + content + " y", bare);
+            Assert.Equal("X .a" + content + " y", token);
+            _log.WriteLine($"100k span after a dot: {bareMs:F1} ms, after a dot token: {tokenMs:F1} ms");
+            Assert.True(bareMs < 5000 && tokenMs < 5000, $"must stay linear: {bareMs} / {tokenMs} ms");
         }
 
         [Fact]

@@ -64,9 +64,12 @@ project: spintax-dotnet
       targets, in three measured steps, the baseline empty throughout: the runner builds a resolver
       from a case's `includes` (11 cases, no engine change) → 430/59; the 0.13.0 post-process (dot
       tokens #91, Turkish/Azerbaijani U+0130 #94, bare `//` schemes; 14) → 444/45; the verbatim span
-      `/! … !/` (#92, ADR 0001; 45) → 489/0. `Verbatim.cs` is scanners only, no regex over a token:
-      a 100 000-character span renders in 14 ms raw / 24 ms post-processed on net8, 19 / 50 on
-      net472, three of them in one document 70 / 145 ms (warm, measured by the unit tests). Not
+      `/! … !/` (#92, ADR 0001; 45) → 489/0 (the net472 start, 420/69, measured on a `c30f82b`
+      archive: the same 69 cases as net8). The codec and the projection are scanners; the
+      post-process's regexes still read a token's units, linearly: a 100 000-character span renders
+      in 14 ms raw / 24 ms post-processed on net8, 19 / 50 on net472, three of them in one document
+      70 / 145 ms, one right after `.` or `.a` (the dot-token pattern takes surrogate pairs) 31 / 55
+      ms — Debug builds under the test host, one run after a small warm-up, from `VerbatimTests`. Not
       corpus-gated, pinned by `VerbatimTests`: `Census` counts a span as one way and measures its
       decoded content (exhaustive enumeration over eight span shapes; 8 of the tests fail without
       the `Census` change), the budget charges decoded content (a 300 000-character span referenced

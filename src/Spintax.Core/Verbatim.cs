@@ -143,11 +143,12 @@ namespace Spintax.Core
         /// <summary>
         /// Strip the span range from a runtime value, so data cannot carry a ready-made token past
         /// the template's sanitising (ADR 0001 rule 4). The neutralize sentinels stay: those are
-        /// how a host shields a value.
+        /// how a host shields a value. A null value passes through as it is: a host's map may hold
+        /// one, and an unreferenced null rendered before this strip existed.
         /// </summary>
         public static string StripSpanRange(string value)
         {
-            if (!HasSpanHigh(value)) return value;
+            if (value is null || !HasSpanHigh(value)) return value!;
             StringBuilder? sb = null;
             var emitted = 0;
             for (var i = 0; i < value.Length; i++)
