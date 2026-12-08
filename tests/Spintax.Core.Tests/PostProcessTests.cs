@@ -201,5 +201,52 @@ namespace Spintax.Core.Tests
             Assert.Equal("SSoße", PP("ßoße"));
         }
 
+        // spintax-js#94. U+0130 is the dotted capital, U+0131 the dotless small letter. JavaScript
+        // maps U+0131 to `I` in every locale and the invariant culture does not, on either host.
+        [Theory]
+        [InlineData("istanbul. iyi.\n<p>i\x015F</p>", "tr", "\x0130stanbul. \x0130yi.\n<p>\x0130\x015F</p>")]
+        [InlineData("i\x015F yeri", "az-AZ", "\x0130\x015F yeri")]
+        [InlineData("i\x015F yeri", "tr_TR", "\x0130\x015F yeri")]
+        [InlineData("\x0131l\x0131k. \x0131l\x0131k", "tr", "Il\x0131k. Il\x0131k")]
+        [InlineData("\x0131l\x0131k", null, "Il\x0131k")]
+        [InlineData("istanbul", null, "Istanbul")]
+        [InlineData("istanbul", "en", "Istanbul")]
+        [InlineData("istanbul", "tk", "Istanbul")]
+        public void Turkic_capital_dotted_i(string input, string? locale, string expected) =>
+            Assert.Equal(expected, PostProcessor.PostProcess(input, locale));
+
+        [Fact]
+        public void Turkic_capital_reaches_the_post_process_through_render_and_ignores_the_host_culture()
+        {
+            var saved = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                // A Turkish host culture must not leak in: the mapping is explicit, and it is the
+                // render's locale that decides, not the thread's.
+                System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
+                Assert.Equal("Istanbul", Engine.Render("istanbul"));
+                Assert.Equal("\x0130stanbul", Engine.Render("istanbul", new RenderOptions { Locale = "tr" }));
+                Assert.Equal("istanbul", Engine.Render("istanbul", new RenderOptions { Locale = "tr", PostProcess = false }));
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = saved;
+            }
+        }
+
+        [Fact]
+        public void Long_s_upper_cases_like_JavaScript_on_both_hosts() =>
+            Assert.Equal("S", JsText.Upper('\x017F'));
+
+        // spintax-js#91: a token that starts with a dot is not a sentence end.
+        [Theory]
+        [InlineData("object Pascal and .NET implementations", "Object Pascal and .NET implementations")]
+        [InlineData("we ship .NET. next .env.local", "We ship .NET. Next .env.local")]
+        [InlineData("costs .5 now", "Costs .5 now")]
+        [InlineData("see...and more", "See... And more")]
+        [InlineData("end .next", "End .next")]
+        [InlineData("a (https://) link", "A (https://) link")]
+        [InlineData("tel: 555", "Tel: 555")]
+        public void Dot_tokens_and_bare_schemes(string input, string expected) => Assert.Equal(expected, PP(input));
     }
 }

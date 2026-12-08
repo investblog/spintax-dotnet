@@ -72,13 +72,27 @@ namespace Spintax.Core
         /// handful of letters to several (SpecialCasing.txt, unconditional mappings); the BCL
         /// only knows the one-to-one simple mapping, so those 75 BMP letters are listed here —
         /// generated from Unicode 15.1, not typed by hand. Everything else is the simple
-        /// invariant mapping.
+        /// invariant mapping — except two letters the invariant culture leaves alone where
+        /// JavaScript maps them in every locale: U+0131 DOTLESS I to <c>I</c> (on both hosts) and
+        /// U+017F LONG S to <c>S</c> (net472; net8 already maps it). Measured 2026-12-09 against
+        /// Node 24 over every BMP <c>\p{Ll}</c>; the rest of the net472 difference is its older
+        /// Unicode tables, the same host-table gap as the separator's letter test.
         /// </summary>
         public static string Upper(char ch)
         {
+            if (ch == '\x0131') return "I";
+            if (ch == '\x017F') return "S";
             var multi = MultiUpper(ch);
             return multi ?? char.ToUpperInvariant(ch).ToString();
         }
+
+        /// <summary>
+        /// <see cref="Upper"/> under Turkish and Azerbaijani, which pair dotted <c>i</c> with
+        /// U+0130 and dotless U+0131 with <c>I</c> (spintax-js#94). An explicit mapping, never a
+        /// culture's <c>ToUpper</c>: that reads the host's casing data, and net472 and net8 differ.
+        /// U+0130 is one UTF-16 unit, so the capitalizer's lead index still holds.
+        /// </summary>
+        public static string UpperTurkic(char ch) => ch == 'i' ? "\x0130" : Upper(ch);
 
         private static string? MultiUpper(char ch)
         {

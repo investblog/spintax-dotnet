@@ -149,7 +149,7 @@ namespace Spintax.Core
                 new Budget(Renderer.MaxExpansionChars),
                 o.OnPluralError);
             var output = Renderer.RenderAst(ast, ctx);
-            if (o.PostProcess) output = PostProcessor.PostProcess(output);
+            if (o.PostProcess) output = PostProcessor.PostProcess(output, ctx.Locale);
             return Shield.SafetyRestore(output);
         }
 

@@ -79,7 +79,12 @@ namespace Spintax.Core
 
         private const RegexOptions Ci = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-        private static readonly Regex UriRe = new Regex(@"(?:(?:https?|ftp):\/\/|(?:mailto|tel):)" + UriBody + "+", Ci);
+        // A `//` scheme is a URI even with no body: prose that names the protocol — `(https://)` —
+        // got a space after its colon from the punctuation pass, `(https: //)` (spintax-js#91).
+        // `mailto:`/`tel:` still need one, or a sentence-initial `Tel: 555` would be shielded from
+        // the capitalizer as a bare `tel`.
+        private static readonly Regex UriRe =
+            new Regex(@"(?:(?:https?|ftp):\/\/" + UriBody + "*|(?:mailto|tel):" + UriBody + "+)", Ci);
         private static readonly Regex MailTelPrefixRe = new Regex(@"^(?:mailto|tel):", Ci);
         // The email and bare-domain shields are the plugin's patterns — `[a-z0-9._%+\-]+@DOMAIN\b`
         // and `\bDOMAIN\b` — run by a SCANNER instead of a global replace, because the replace
@@ -140,6 +145,18 @@ namespace Spintax.Core
         private const string Quotes = "\"'\u00AB\u00BB\u2039\u203A\u201C\u201D\u2018\u2019";
         private const string Closer =
             @"[)\]]|[" + Quotes + "]+(?=" + S + @"|\z|<|/?>|[.,;:!?" + "\u2026" + @")\]" + "\u2014\u2013" + "])";
+        // A token that BEGINS with a dot — `.NET`, `.gitignore`, `.env.local`, `.xlsx`, `.5` —
+        // shielded, so the punctuation passes do not take its dot for a sentence end: `and .NET`
+        // was `and. NET`, `the .apk file` was `the. Apk file` (spintax-js#91). A token starts after
+        // the text start, whitespace, an opening bracket, a quote, a tag or a path separator
+        // (`src/.env`, `dir\.env`) — an explicit set, not "no letter before": `See...and more` must
+        // keep its ellipsis. The tail takes dots (`.tar.gz`); the caller releases trailing
+        // punctuation (`.NET.`). Runs after EMAIL and before DOM, or `env.local` in `.env.local` is
+        // shielded as a domain first and the leading dot is left bare. The cost: a sentence typed
+        // with the space on the wrong side, `end .Next`, is no longer repaired. `^` without
+        // Multiline is the text start, as JavaScript's is without `m`.
+        private static readonly Regex DotTokenRe =
+            new Regex(@"(?<=^|" + S + @"|[(\[{>/\\" + Quotes + @"])\.[\p{L}\p{N}][\p{L}\p{N}_.\-]*");
         // The digit is PHP's UCP `\d` — any decimal digit, not just ASCII.
         private static readonly Regex SpaceAfterCommaRe = new Regex(@"([,;:])(?!\p{Nd})(?!" + S + @"|\z|<|" + Closer + ")");
         // A run of sentence punctuation is ONE sentence end; `(?![.!?])` completes the run, and
@@ -178,11 +195,17 @@ namespace Spintax.Core
 
         // The shield's placeholder prefixes; RestoreRe is built from the same list so a new
         // shield pass cannot mint a key shape the restore fails to recognise.
-        private const string ShieldPrefixes = "URL|URI|EMAIL|DOM|NUM|ABBR";
+        private const string ShieldPrefixes = "URL|URI|EMAIL|DOTTOK|DOM|NUM|ABBR";
         private static readonly Regex RestoreRe = new Regex(@"\x00(?:" + ShieldPrefixes + @")_[0-9]+\x00");
 
-        public static string PostProcess(string input)
+        /// <summary>
+        /// <paramref name="locale"/> is the render's: only its base language is read, by the
+        /// capitalizers (spintax-js#94).
+        /// </summary>
+        public static string PostProcess(string input, string? locale = null)
         {
+            var baseLang = Plurals.NormalizeBaseLang(locale);
+            Func<char, string> upper = baseLang == "tr" || baseLang == "az" ? JsText.UpperTurkic : JsText.Upper;
             var placeholders = new Placeholders();
 
             var text = input;
@@ -191,6 +214,7 @@ namespace Spintax.Core
             // survives instead of the address being carved out from under its prefix.
             text = UriRe.Replace(text, m => StoreWithTrailingPunct(placeholders, m.Value, MailTelPrefixRe.IsMatch(m.Value) ? "URI" : "URL"));
             text = ShieldEmails(text, v => placeholders.Store(v, "EMAIL"));
+            text = DotTokenRe.Replace(text, m => StoreWithTrailingPunct(placeholders, m.Value, "DOTTOK"));
             text = ShieldDomains(text, v => placeholders.Store(v, "DOM"));
             text = DecimalRe.Replace(text, m => placeholders.Store(m.Value, "NUM"));
             text = MultiAbbrRe.Replace(text, m => placeholders.Store(m.Value, "ABBR"));
@@ -209,11 +233,11 @@ namespace Spintax.Core
 
             // 8-11: capitalise — first letter, after sentence punctuation, after block tags,
             // after line breaks — through tags and openers.
-            text = CapFirstRe.Replace(text, m => m.Groups[1].Value + JsText.Upper(m.Groups[2].Value[0]));
+            text = CapFirstRe.Replace(text, m => m.Groups[1].Value + upper(m.Groups[2].Value[0]));
             var leads = new LeadIndexCache();
-            text = CapitalizeAfter(text, AfterSentenceEnd, leads);
-            text = CapitalizeAfter(text, AfterBlockTag(), leads);
-            text = CapitalizeAfter(text, AfterLineBreak, leads);
+            text = CapitalizeAfter(text, AfterSentenceEnd, leads, upper);
+            text = CapitalizeAfter(text, AfterBlockTag(), leads, upper);
+            text = CapitalizeAfter(text, AfterLineBreak, leads, upper);
 
             // 12: restore placeholders, then trim (JS semantics — see JsText).
             return JsText.Trim(Restore(text, input, placeholders));
@@ -292,7 +316,7 @@ namespace Spintax.Core
         /// <c>\p{Ll}</c> at the end of the lead after it. After a match the search resumes behind
         /// the letter, as a global replace does.
         /// </summary>
-        private static string CapitalizeAfter(string text, NextBoundary next, LeadIndexCache leads)
+        private static string CapitalizeAfter(string text, NextBoundary next, LeadIndexCache leads, Func<char, string> upper)
         {
             StringBuilder? output = null;
             var emitted = 0;
@@ -305,7 +329,7 @@ namespace Spintax.Core
                 var ch = text[at];
                 if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.LowercaseLetter) continue;
                 output ??= new StringBuilder();
-                output.Append(text, emitted, at - emitted).Append(JsText.Upper(ch));
+                output.Append(text, emitted, at - emitted).Append(upper(ch));
                 emitted = at + 1;
                 from = emitted;
             }
