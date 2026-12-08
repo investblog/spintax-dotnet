@@ -101,8 +101,10 @@ project: spintax-dotnet
   a letter of that script. Exact would need the first code point of every element's longest form,
   and which element lands after which separator; pinned as an upper bound in `CensusTests`.
 - **`RegexOptions.IgnoreCase` is not PCRE2's caseless matching, measured on both hosts 2026-09-17.**
-  `\p{Ll}` under it matches `A` (JavaScript's reading, not PCRE2's); a caseless `[a-z]` takes
-  U+212A on net8 and not on net472, and U+017F on neither, where PCRE2's takes both. The
+  `\p{Ll}` under it matches `A` (JavaScript's reading, and PCRE2's from 10.45 — the PHP engines
+  pin the case properties under `(?-i:…)` since spintax/core 0.14.1, so the reference reads them
+  strictly on every PCRE2); a caseless `[a-z]` takes U+212A on net8 and not on net472, and U+017F
+  on neither, where PCRE2's takes both on every version. The
   post-process domain and email shields therefore carry no `i` and spell those letters out, and
   the config patterns are correct as they are (PHP writes them without `/u`, so byte-mode caseless
   is ASCII). What is left unfixed: three patterns that still use the flag where the reference's

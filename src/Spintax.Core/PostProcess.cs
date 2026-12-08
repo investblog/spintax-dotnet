@@ -59,8 +59,9 @@ namespace Spintax.Core
         // PHP writes the one-case alternative under `(?-i:…)`. .NET has inline modifiers, but its
         // caseless matching is a third dialect again, measured on both hosts (2026-09-17):
         // `\p{Ll}` under `i` matches an upper-case letter, as JavaScript's does and PCRE2's does
-        // not, and a caseless `[a-z]` takes U+212A on net8 but not on net472, and U+017F on
-        // neither — where PCRE2's takes both. So the domain patterns carry no `i` on either host
+        // from 10.45 (before 10.45 it did not — which is why PHP pins it under `(?-i:…)`), and a
+        // caseless `[a-z]` takes U+212A on net8 but not on net472, and U+017F on neither — where
+        // PCRE2's takes both, on every version. So the domain patterns carry no `i` on either host
         // and spell out the one part that is case-insensitive, the punycode form, U+017F and
         // U+212A included.
         private const string TldLower = @"\p{Ll}\p{Lm}\p{Lo}";
@@ -162,9 +163,11 @@ namespace Spintax.Core
         // of tokens ends before a `<`, an opener or a space, none of which is `\p{Ll}`, so a start
         // matches exactly when the character after its LONGEST lead is a lowercase letter.
         //
-        // PHP writes the block-tag pass `/ui`, but PCRE2 does not fold a Unicode property, so its
-        // `\p{Ll}` is still lower case only — only the tag NAME is caseless. JavaScript's `\p{Ll}`
-        // under `i` takes every cased letter, and reading it that way turned a titlecase `ǅ` after
+        // PHP writes the block-tag pass `/ui` with the letter pinned, `(?-i:\p{Ll})`, so its
+        // `\p{Ll}` is lower case only — only the tag NAME is caseless. (Unpinned it held only on
+        // PCRE2 before 10.45, which does not fold the property; spintax/core 0.14.1 pinned it
+        // when a newer PCRE2 turned the corpus red.) JavaScript's `\p{Ll}` under `i` takes every
+        // cased letter, and reading it that way turned a titlecase `ǅ` after
         // `<p>` into `Ǆ` where PHP keeps it (spintax-js#79). .NET reads it JavaScript's way too
         // (measured: `\p{Ll}` under IgnoreCase matches `A` on both hosts), which is why the `i`
         // here reaches the tag names and nothing else.
