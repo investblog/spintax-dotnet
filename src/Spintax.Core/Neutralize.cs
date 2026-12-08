@@ -11,8 +11,9 @@ namespace Spintax.Core
     /// <remarks>
     /// Text-safe, not HTML-safe: <c>&lt; &gt; &amp;</c> are untouched, so this is not XSS
     /// mitigation. The PUA range is reserved: <c>Parser</c> strips stray sentinels from author
-    /// markup (template source and include results) so that only <see cref="Neutralize"/> can
-    /// introduce them.
+    /// markup (template source and include results) outside <c>/! … !/</c> spans, in its one scan
+    /// of the source (<see cref="Verbatim.Project"/>), so that only <see cref="Neutralize"/> can
+    /// introduce them. Inside a span they are content, and come back after the restore.
     /// <para>
     /// The pipe is deliberately not in the set: <c>|</c> means nothing outside a construct.
     /// Inside one it does — a neutralized value the author places in <c>{…}</c> or <c>[…]</c> is
@@ -47,16 +48,6 @@ namespace Spintax.Core
             var sb = new StringBuilder(text.Length);
             foreach (var ch in text)
                 sb.Append(IsSentinel(ch) ? Structural[ch - SentinelBase] : ch);
-            return sb.ToString();
-        }
-
-        /// <summary>Remove stray sentinels from author markup, so only Neutralize can mint them.</summary>
-        public static string StripSentinels(string text)
-        {
-            if (!ContainsAny(text, structural: false)) return text;
-            var sb = new StringBuilder(text.Length);
-            foreach (var ch in text)
-                if (!IsSentinel(ch)) sb.Append(ch);
             return sb.ToString();
         }
 

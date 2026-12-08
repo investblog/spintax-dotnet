@@ -161,6 +161,7 @@ namespace Spintax.Core
         /// <summary>
         /// Characters one render may produce by expanding <c>%variables%</c> (spintax-js#69) —
         /// far above any real document; the point is to end an explosion, not to ration output.
+        /// A <c>/! … !/</c> token is charged as its decoded content (<see cref="Verbatim.DecodedLength"/>).
         /// </summary>
         public const int MaxExpansionChars = 1024 * 1024;
 
@@ -200,7 +201,9 @@ namespace Spintax.Core
         {
             return IncludeLineRe.Replace(text, m =>
             {
-                var reference = m.Groups[1].Value;
+                // A span in the ref reaches the host decoded (ADR 0001 rule 6): the host never sees
+                // a token, and the cycle check compares what the host was asked for.
+                var reference = Verbatim.Decode(m.Groups[1].Value);
                 if (ctx.IncludeStack.Contains(reference) || ctx.IncludeStack.Count >= ctx.MaxDepth) return "";
                 string? included;
                 try
@@ -484,7 +487,8 @@ namespace Spintax.Core
             // (SpliceConstruct) could hand this function references its fixpoint had cut off:
             // 2^k of them, each to a 64 KB value, expanded here for nothing (reference review).
             if (opts.Budget.Left <= 0) return ("%" + name + "%", null);
-            opts.Budget.Left -= value.Length;
+            // A `/! … !/` token is charged as its content, not its encoding (ADR 0001 rule 7a).
+            opts.Budget.Left -= Verbatim.DecodedLength(value);
             if (opts.Depth >= MaxVariableDepth || !ContainsAnyOf(value, "{[%")) return (value, null);
             // ParseSequence, NOT ParseTemplate: a value is not re-comment-stripped or re-#set-extracted.
             return (RenderNodes(Parser.ParseSequence(value), opts.Deeper()), null);
@@ -532,7 +536,7 @@ namespace Spintax.Core
                     if (!opts.Vars.TryGetValue(m.Groups[1].Value.ToLowerInvariant(), out var value)) return m.Value;
                     // Same purse as ResolveVariable: a plural slot is not a separate allowance.
                     if (opts.Budget.Left <= 0) return m.Value;
-                    opts.Budget.Left -= value.Length;
+                    opts.Budget.Left -= Verbatim.DecodedLength(value);
                     changed = true;
                     return value;
                 });

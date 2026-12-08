@@ -264,7 +264,9 @@ namespace Spintax.Core
                 _ast = ast;
                 _forRow = vars != null;
                 if (vars != null)
-                    foreach (var kv in vars) _lowerVars[kv.Key.ToLowerInvariant()] = kv.Value;
+                    // The span range stripped, as the render strips it from runtime values
+                    // (Engine.RuntimeValues, ADR 0001 rule 4): data carries no token.
+                    foreach (var kv in vars) _lowerVars[kv.Key.ToLowerInvariant()] = Verbatim.StripSpanRange(kv.Value);
                 _baseLang = Plurals.NormalizeBaseLang(locale);
             }
 
@@ -331,7 +333,9 @@ namespace Spintax.Core
                 switch (node)
                 {
                     case LiteralNode lit:
-                        return (Poly.One(), lit.Value.Length);
+                        // A `/! … !/` span is literal text holding a token: one way, measured as the
+                        // content it decodes to, not its encoding (ADR 0001).
+                        return (Poly.One(), Verbatim.DecodedLength(lit.Value));
                     case VariableNode v:
                         return Variable(v.Name);
                     case EnumerationNode e:
@@ -508,7 +512,7 @@ namespace Spintax.Core
                     // VALUE's text unexpanded (`ResolveVariable`), so that is the length here —
                     // zero said a chain ending at its cap contributes nothing, and `MaxLength`
                     // reported 2 for a render of 7.
-                    return GuardedValue(() => Sequence(Parser.ParseSequence(set)), (Poly.One(), (long)set.Length));
+                    return GuardedValue(() => Sequence(Parser.ParseSequence(set)), (Poly.One(), (long)Verbatim.DecodedLength(set)));
                 }
                 // An unresolved name is emitted verbatim by the renderer, so it is that long.
                 return Literal(rawName);
@@ -520,7 +524,7 @@ namespace Spintax.Core
             /// literal, which is both the renderer's behaviour and what stops a doubling macro from
             /// walking 2^50 nodes here.
             /// </summary>
-            private bool Charge(string value) => Charge(value.Length);
+            private bool Charge(string value) => Charge(Verbatim.DecodedLength(value));
 
             private bool Charge(long length)
             {
@@ -598,7 +602,7 @@ namespace Spintax.Core
                 var formsPass = _forRow && !_frozen ? ExpandRuntimeVars(p.FormsRaw, passes) : new Fixpoint { Text = p.FormsRaw, Converged = true };
                 var countRaw = countPass.Text;
                 var formsRaw = formsPass.Text;
-                long verbatim = ("{plural " + countRaw + ":" + formsRaw + "}").Length;
+                long verbatim = Verbatim.DecodedLength("{plural " + countRaw + ":" + formsRaw + "}");
                 if (ContainsAnyOf(formsRaw, "{}[]")) return (Poly.One(), verbatim);
                 var forms = formsRaw.Split('|');
                 for (var i = 0; i < forms.Length; i++) forms[i] = Parser.PhpTrim(forms[i]);
@@ -928,8 +932,9 @@ namespace Spintax.Core
                 // The renderer's own test, so the two cannot drift (a CJK separator joins bare, #87).
                 // A proclitic (Arabic و, Hebrew ו — spintax-js#90) is measured padded: the render
                 // drops the space after it when the next element starts with a letter of its script,
-                // so the length is an upper bound there (docs/TODO.md).
-                return Renderer.IsPaddedSeparator(trimmed) ? trimmed.Length + 2 : sep.Length;
+                // so the length is an upper bound there (docs/TODO.md). A separator holding a
+                // `/! … !/` span is no word, so it is emitted as written — measured decoded.
+                return Renderer.IsPaddedSeparator(trimmed) ? trimmed.Length + 2 : Verbatim.DecodedLength(sep);
             }
 
             /// <summary>The renderer's truthiness test, character for character (<see cref="CharClass.IsUcpSpace"/>).</summary>

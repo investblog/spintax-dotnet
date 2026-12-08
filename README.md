@@ -11,8 +11,8 @@ source: it runs on .NET Framework 4.7.2+ and on every .NET since.
 This is the fifth engine in the Spintax family, and an **independent implementation** — not a
 transcription of the others. It is held to the same behaviour contract by a **shared golden
 corpus** of language-neutral fixtures, the one that gates the TypeScript, PHP, Python and Object
-Pascal engines. All **408 of its cases pass here, on both targets, none skipped, none expected to
-fail** — the 404 deterministic ones on output, the 4 `kind:rng` ones through the engine's RNG seam.
+Pascal engines. All **489 of its cases pass here, on both targets, none skipped, none expected to
+fail** — the 485 deterministic ones on output, the 4 `kind:rng` ones through the engine's RNG seam.
 
 ## Install
 
@@ -59,8 +59,14 @@ if it must stay one option.
 
 Syntax — enumerations `{a|b}`, permutations `[<minsize=2;sep=", ">a|b|c]`, variables `%name%`,
 conditionals `{?VAR?yes|no}`, plural agreement `{plural %n%: one|few|many}`, comments `/# … #/`,
-and the `#set` / `#def` / `#include` directives — is documented in full at
-**[spintax.net/docs](https://spintax.net/docs/)**.
+verbatim spans `/! … !/`, and the `#set` / `#def` / `#include` directives — is documented in full
+at **[spintax.net/docs](https://spintax.net/docs/)**.
+
+A verbatim span keeps a fragment exactly as written: nothing inside is syntax, and the
+post-process does not touch it — `Docs: /![Spintax](https://spintax.net)!/` renders the markdown
+link intact, `Write /!{Hello|Hi}!/` prints the braces. It works in the template and in an
+`#include` body, not in a `Context` value (data stays data; use `Engine.Neutralize`). The first
+`!/` closes it; an unclosed `/!` is literal text and `Validate` warns `verbatim.unclosed`.
 
 ## Public API
 
@@ -127,10 +133,10 @@ sense: a new failure fails the build, and a case that starts passing must be rem
 in the same commit. It is empty.
 
 ```
-PASS=408  FAIL=0  SKIP=0    # net8.0 and net472, 2026-10-06
+PASS=489  FAIL=0  SKIP=0    # net8.0 and net472, 2026-12-09
 ```
 
-The port's own unit tests (`tests/Spintax.Core.Tests`, 239 on each host) pin what the corpus
+The port's own unit tests (`tests/Spintax.Core.Tests`, 287 on each host) pin what the corpus
 cannot express: 1-based positions, plural buckets for locales the corpus lacks, JavaScript text
 semantics (`JsText`: the JS whitespace set, the four line terminators, `String.prototype.toUpperCase`
 special casing), the census and where it saturates, and the assembly contract — two targets, zero package
@@ -155,6 +161,29 @@ The corpus is read from `SPINTAX_FIXTURES` or the sibling checkout — never ven
 (`docs/decisions/0001`). Without it the runner **fails** (exit 2) rather than passing an empty
 run. Why two targets: `docs/decisions/0002` — a .NET Framework host that compiles snippets
 against the dll has no `netstandard.dll`, so the `net472` build is the one that ships there.
+
+## Unreleased
+
+Not yet on NuGet; the release note is the tag annotation (`RELEASING.md`), so this section is its
+draft and goes when the version ships. Catches up with `@spintax/core` 0.13.0 and 0.14.0
+([#5](https://github.com/investblog/spintax-dotnet/issues/5)):
+
+- **Verbatim span `/! … !/`** — the content is emitted byte for byte, untouched by the parser and
+  by the post-process; the ADR is `spintax-js/docs/decisions/0001-verbatim-span.md`. A span is
+  encoded in place as a token in Supplementary Private Use Area-A (U+F0000–U+F1FFF) and decoded
+  last, after the safety-restore. That range is now **reserved**: it is stripped from template
+  text outside spans and from every `Context` value. An `#include` ref holding a span reaches the
+  resolver decoded, and `Extract` reports it decoded.
+- New warning **`verbatim.unclosed`**, and `Analyze().Constructs["verbatim"]` counts spans. Every
+  diagnostic after a comment or a span is now placed on the author's source — positions used to
+  shift after a comment.
+- `Combinations` counts a span as one way; `MaxLength` measures its decoded content.
+- Post-process: a token that starts with a dot (`.NET`, `.gitignore`, `.5`) is no longer split as
+  a sentence end, and `end .Next` is therefore no longer repaired; `(https://)` stays whole; under
+  locale `tr` / `az` a sentence opening on `i` takes U+0130; U+0131 upper-cases to `I` in every
+  locale, and U+017F to `S` on net472 as on net8.
+
+No public signature changed. Corpus 489/489 on net8.0 and net472.
 
 ## License
 

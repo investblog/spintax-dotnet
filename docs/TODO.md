@@ -59,6 +59,21 @@ project: spintax-dotnet
       Trap for tests: `a<s>|b` gives `s` to `b`, not `a`; and a `%v%` directly in a permutation
       element is spliced and re-parsed, so its spaces are trimmed before render — to test the
       render-time trim, put the variable in a nested construct (`{%sp%|%sp%}`).
+- [x] **Mirror `@spintax/core` 0.13.0 + 0.14.0** ([#5](https://github.com/investblog/spintax-dotnet/issues/5),
+      2026-12-09). Corpus 489 at spintax-js@281fb2d, from PASS=420 FAIL=69 to 489/0 on both
+      targets, in three measured steps, the baseline empty throughout: the runner builds a resolver
+      from a case's `includes` (11 cases, no engine change) → 430/59; the 0.13.0 post-process (dot
+      tokens #91, Turkish/Azerbaijani U+0130 #94, bare `//` schemes; 14) → 444/45; the verbatim span
+      `/! … !/` (#92, ADR 0001; 45) → 489/0. `Verbatim.cs` is scanners only, no regex over a token:
+      a 100 000-character span renders in 14 ms raw / 24 ms post-processed on net8, 19 / 50 on
+      net472, three of them in one document 70 / 145 ms (warm, measured by the unit tests). Not
+      corpus-gated, pinned by `VerbatimTests`: `Census` counts a span as one way and measures its
+      decoded content (exhaustive enumeration over eight span shapes; 8 of the tests fail without
+      the `Census` change), the budget charges decoded content (a 300 000-character span referenced
+      three times expands fully, 900 001 as in the reference), validator positions map back to the
+      source after a comment or a span (expected values measured with the reference's dist), and a
+      dot token reads code points (`.<U+10428>x` was spaced here and shielded there — fixed). **Not
+      released**, no version bump: the README's *Unreleased* section is the draft tag annotation.
 - [ ] **The separator's letter test still reads the HOST's Unicode tables.** Raised by the
       Codex review of #3: `IsPaddedSeparator` asks `CharUnicodeInfo`, so a letter newer than
       the runtime's tables (U+31350, Unicode 15+, on net472) is not a letter here and a mixed
@@ -135,6 +150,17 @@ project: spintax-dotnet
   refuses to compile a pattern past ~7.8 KB), and `PostProcessor.Restore` runs the per-key loop
   for `\0`-carrying input, which is O(text × placeholders) where the reference computes the same
   answer in one pass. Neither has been measured here.
+- **The capitalizers read one UTF-16 unit, the reference a code point — measured 2026-12-09.**
+  `CapitalizeAfter` and `CapFirstRe` test `text[at]` for `\p{Ll}`, so an astral lowercase letter is
+  never capitalized: `<U+10428>x` and `a. <U+10428>x` render unchanged here on both hosts, where
+  `@spintax/core` 0.14.0 gives U+10400. Older than #5 and not corpus-pinned; the fix is a
+  code-point read plus an astral entry in `JsText.Upper`. The dot-token shield had the same flaw
+  and was fixed with #5.
+- **`JsText.Upper` still follows the host's case tables** beyond the two letters #5 maps by hand
+  (U+0131, U+017F): against Node 24 over every BMP `\p{Ll}`, net8 differs on 8 letters newer than
+  its tables (U+019B, U+0264, U+1C8A, five in U+A7CD–U+A7DB) and net472 on 218 (Cherokee small
+  letters among them). Same family as the separator's letter test above; a generated table would
+  close both.
 - `Combinations` counts choice paths: `{a|a}` is 2. Documented; a distinct-text count would need
   output collisions, which the family does not define.
 

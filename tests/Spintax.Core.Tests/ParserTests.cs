@@ -44,8 +44,8 @@ namespace Spintax.Core.Tests
         [Fact]
         public void Comments_are_stripped_before_anything_else()
         {
-            Assert.Equal("a  b", Parser.StripComments("a /# hidden #/ b"));
-            Assert.Equal("/#\n{a", Parser.StripComments("/#\n{a")); // unterminated: nothing stripped
+            Assert.Equal("a  b", Verbatim.Project("a /# hidden #/ b").Text);
+            Assert.Equal("/#\n{a", Verbatim.Project("/#\n{a").Text); // unterminated: nothing stripped
         }
 
         [Fact]

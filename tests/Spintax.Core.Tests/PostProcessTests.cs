@@ -248,5 +248,19 @@ namespace Spintax.Core.Tests
         [InlineData("a (https://) link", "A (https://) link")]
         [InlineData("tel: 555", "Tel: 555")]
         public void Dot_tokens_and_bare_schemes(string input, string expected) => Assert.Equal(expected, PP(input));
+
+        [Fact]
+        public void A_dot_token_reads_code_points_like_the_reference()
+        {
+            // Measured with @spintax/core 0.14.0 (2026-12-09). L is an astral lowercase letter
+            // (U+10428), E an astral symbol (U+1F600): the reference's classes read code points,
+            // so L opens and continues a token and E ends one — what follows E is ordinary text.
+            var l = char.ConvertFromUtf32(0x10428);
+            var e = char.ConvertFromUtf32(0x1F600);
+            Assert.Equal("Go ." + l + "x now", PP("go ." + l + "x now"));
+            Assert.Equal("Go. " + e + "x now", PP("go ." + e + "x now"));
+            Assert.Equal("Go .a" + e + "b. C now", PP("go .a" + e + "b.c now"));
+            Assert.Equal("Go .a" + l + "." + l + " now", PP("go .a" + l + "." + l + " now"));
+        }
     }
 }

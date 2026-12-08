@@ -75,8 +75,10 @@ namespace Spintax.Core
         /// invariant mapping — except two letters the invariant culture leaves alone where
         /// JavaScript maps them in every locale: U+0131 DOTLESS I to <c>I</c> (on both hosts) and
         /// U+017F LONG S to <c>S</c> (net472; net8 already maps it). Measured 2026-12-09 against
-        /// Node 24 over every BMP <c>\p{Ll}</c>; the rest of the net472 difference is its older
-        /// Unicode tables, the same host-table gap as the separator's letter test.
+        /// Node 24 over every BMP <c>\p{Ll}</c>: what is left is the hosts' Unicode tables — 8 more
+        /// letters on net8 (U+019B, U+0264, U+1C8A and five in U+A7CD–U+A7DB, newer than its
+        /// tables), 218 more on net472 — the same host-table gap as the separator's letter test
+        /// (docs/TODO.md).
         /// </summary>
         public static string Upper(char ch)
         {

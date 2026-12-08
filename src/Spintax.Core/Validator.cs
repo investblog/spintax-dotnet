@@ -54,7 +54,9 @@ namespace Spintax.Core
         {
             var o = options ?? new ValidateOptions();
             var diagnostics = new List<Diagnostic>();
-            var text = Parser.StripComments(src);
+            // The parser's projection: comments removed, spans encoded, so nothing inside a span is seen.
+            var projection = Verbatim.Project(src);
+            var text = projection.Text;
             var idx = new LineIndex(text);
             var directives = Parser.ExtractDirectives(text);
 
@@ -66,7 +68,113 @@ namespace Spintax.Core
             if (o.KnownIncludes != null && o.KnownIncludes.Count > 0)
                 CheckIncludeTargets(text, idx, o.KnownIncludes, diagnostics);
 
+            var srcIdx = projection.IsIdentity ? idx : new LineIndex(src);
+            if (!projection.IsIdentity)
+            {
+                var remap = new Remap(text, idx, src, srcIdx, projection);
+                for (var i = 0; i < diagnostics.Count; i++) diagnostics[i] = remap.ToSourcePositions(diagnostics[i]);
+            }
+            if (projection.Unclosed != -1)
+            {
+                // Not silent, as an unclosed comment is: what follows parses as spintax, and a
+                // markdown link there quietly becomes a permutation of one (ADR 0001 rule 9). Once:
+                // no later opener closes either.
+                diagnostics.Add(Warn("verbatim.unclosed", "Unclosed '/!' \x2014 the text after it is parsed as spintax.",
+                    srcIdx.Span(projection.Unclosed, 2)));
+            }
             return diagnostics;
+        }
+
+        /// <summary>
+        /// Moves a diagnostic placed in the projection back onto the author's source, through the
+        /// scan's segment map (ADR 0001 rule 9) — after a comment or a span the projection's lines
+        /// and columns are not the source's. Bracket columns count code points, the other checks
+        /// UTF-16 units; each keeps its own model. A message or a data value quoting the
+        /// projection would quote a token, so both are decoded.
+        /// </summary>
+        private sealed class Remap
+        {
+            private readonly string _text;
+            private readonly LineIndex _idx;
+            private readonly string _src;
+            private readonly LineIndex _srcIdx;
+            private readonly Verbatim.Projection _projection;
+            // prefix[i] = surrogate pairs that start before offset i; built on first use, so a
+            // column in code points is a subtraction, not a walk from the line start per diagnostic.
+            private int[]? _textAstral;
+            private int[]? _srcAstral;
+
+            public Remap(string text, LineIndex idx, string src, LineIndex srcIdx, Verbatim.Projection projection)
+            {
+                _text = text;
+                _idx = idx;
+                _src = src;
+                _srcIdx = srcIdx;
+                _projection = projection;
+            }
+
+            public Diagnostic ToSourcePositions(Diagnostic d)
+            {
+                var codePoints = d.Code.StartsWith("bracket.", StringComparison.Ordinal);
+                var start = LineColAt(_projection.ToSource(LineColToOffset(d.Line, d.Column, codePoints)), codePoints);
+                int? endLine = d.EndLine, endColumn = d.EndColumn;
+                if (d.EndLine is int el && d.EndColumn is int ec)
+                {
+                    // An end is exclusive and maps with a left bias, or a range ending just before
+                    // removed text (a comment, an empty span) would stretch over it.
+                    var end = LineColAt(_projection.ToSourceEnd(LineColToOffset(el, ec, codePoints)), codePoints);
+                    endLine = end.line;
+                    endColumn = end.column;
+                }
+                IReadOnlyDictionary<string, object?>? data = null;
+                if (d.Data != null)
+                {
+                    var copy = new Dictionary<string, object?>(StringComparer.Ordinal);
+                    foreach (var kv in d.Data) copy[kv.Key] = kv.Value is string s ? Verbatim.Decode(s) : kv.Value;
+                    data = copy;
+                }
+                return new Diagnostic(d.Severity, d.Code, Verbatim.Decode(d.Message), start.line, start.column, endLine, endColumn, data);
+            }
+
+            private int LineColToOffset(int line, int column, bool codePoints)
+            {
+                var start = _idx.LineStart(line);
+                if (!codePoints) return Math.Min(start + column - 1, _text.Length);
+                var prefix = _textAstral ??= AstralPrefix(_text);
+                // The first offset with column - 1 code points before it on the line: a monotone search.
+                var lo = start;
+                var hi = Math.Min(start + 2 * (column - 1), _text.Length);
+                while (lo < hi)
+                {
+                    var mid = (lo + hi) >> 1;
+                    if (CodePointsBetween(prefix, start, mid) < column - 1) lo = mid + 1;
+                    else hi = mid;
+                }
+                return lo;
+            }
+
+            private (int line, int column) LineColAt(int offset, bool codePoints)
+            {
+                var pos = _srcIdx.At(offset);
+                if (!codePoints) return pos;
+                var start = _srcIdx.LineStart(pos.line);
+                var prefix = _srcAstral ??= AstralPrefix(_src);
+                return (pos.line, CodePointsBetween(prefix, start, Math.Min(offset, _src.Length)) + 1);
+            }
+
+            private static int[] AstralPrefix(string text)
+            {
+                var prefix = new int[text.Length + 1];
+                for (var i = 0; i < text.Length; i++)
+                {
+                    var pair = char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
+                    prefix[i + 1] = prefix[i] + (pair ? 1 : 0);
+                }
+                return prefix;
+            }
+
+            /// <summary>Code points in [from, to).</summary>
+            private static int CodePointsBetween(int[] prefix, int from, int to) => to - from - (prefix[to] - prefix[from]);
         }
 
         // ── positions ────────────────────────────────────────────────────────────────────
@@ -130,6 +238,9 @@ namespace Spintax.Core
                 }
                 return (lo + 1, end - _starts[lo] + 1);
             }
+
+            /// <summary>The offset a 1-based line starts at, the line clamped into the text.</summary>
+            public int LineStart(int line) => _starts[Math.Min(Math.Max(line, 1), _starts.Count) - 1];
 
             public Pos Span(int offset, int length)
             {
@@ -627,11 +738,14 @@ namespace Spintax.Core
             var set = new HashSet<string>(known, StringComparer.Ordinal);
             foreach (Match m in IncludeRe.Matches(text))
             {
-                var reference = m.Groups[1].Value;
+                var raw = m.Groups[1].Value;
+                // The host is asked for the decoded ref (ADR 0001 rule 6), so that is what it must
+                // know — and what the message quotes. The span underlines the raw ref.
+                var reference = Verbatim.Decode(raw);
                 if (set.Contains(reference)) continue;
                 var refOffset = m.Index + m.Value.IndexOf('"') + 1; // inside the quotes
                 output.Add(Err("include.unknown-target", $"#include target '{reference}' does not match any known template.",
-                    idx.Span(refOffset, reference.Length), Data(("target", reference))));
+                    idx.Span(refOffset, raw.Length), Data(("target", reference))));
             }
         }
     }

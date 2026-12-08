@@ -30,8 +30,9 @@ namespace Spintax.Core.Tests
         [Fact]
         public void Stray_sentinels_in_author_markup_are_stripped_not_restored()
         {
-            Assert.Equal("xy", Shield.StripSentinels("x\uE001y"));
-            Assert.Equal("x\uE006y", Shield.StripSentinels("x\uE006y")); // outside the reserved range
+            // The one scan of author source strips them, outside spans (ADR 0001 rule 2).
+            Assert.Equal("xy", Verbatim.Project("x\uE001y").Text);
+            Assert.Equal("x\uE006y", Verbatim.Project("x\uE006y").Text); // outside the reserved range
         }
     }
 }

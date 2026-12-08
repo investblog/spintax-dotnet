@@ -155,8 +155,16 @@ namespace Spintax.Core
         // shielded as a domain first and the leading dot is left bare. The cost: a sentence typed
         // with the space on the wrong side, `end .Next`, is no longer repaired. `^` without
         // Multiline is the text start, as JavaScript's is without `m`.
-        private static readonly Regex DotTokenRe =
-            new Regex(@"(?<=^|" + S + @"|[(\[{>/\\" + Quotes + @"])\.[\p{L}\p{N}][\p{L}\p{N}_.\-]*");
+        //
+        // The reference's classes read CODE POINTS (`u`); .NET's read UTF-16 units, so an astral
+        // letter (U+10428 in `.<U+10428>x`) matched nothing and the dot was spaced, where the
+        // reference shields it (measured 2026-12-09). The pattern therefore also takes any surrogate
+        // pair, and <see cref="DotTokenLength"/> cuts the match back to the code points the
+        // reference's classes accept. Exact, because no match can start inside a cut-off tail: a
+        // dot there follows a tail character, which is not in the lookbehind's set.
+        private const string Pair = @"[\uD800-\uDBFF][\uDC00-\uDFFF]";
+        private static readonly Regex DotTokenRe = new Regex(
+            @"(?<=^|" + S + @"|[(\[{>/\\" + Quotes + @"])\.(?:[\p{L}\p{N}]|" + Pair + @")(?:[\p{L}\p{N}_.\-]|" + Pair + ")*");
         // The digit is PHP's UCP `\d` — any decimal digit, not just ASCII.
         private static readonly Regex SpaceAfterCommaRe = new Regex(@"([,;:])(?!\p{Nd})(?!" + S + @"|\z|<|" + Closer + ")");
         // A run of sentence punctuation is ONE sentence end; `(?![.!?])` completes the run, and
@@ -214,7 +222,11 @@ namespace Spintax.Core
             // survives instead of the address being carved out from under its prefix.
             text = UriRe.Replace(text, m => StoreWithTrailingPunct(placeholders, m.Value, MailTelPrefixRe.IsMatch(m.Value) ? "URI" : "URL"));
             text = ShieldEmails(text, v => placeholders.Store(v, "EMAIL"));
-            text = DotTokenRe.Replace(text, m => StoreWithTrailingPunct(placeholders, m.Value, "DOTTOK"));
+            text = DotTokenRe.Replace(text, m =>
+            {
+                var length = DotTokenLength(m.Value);
+                return length == 0 ? m.Value : StoreWithTrailingPunct(placeholders, m.Value.Substring(0, length), "DOTTOK") + m.Value.Substring(length);
+            });
             text = ShieldDomains(text, v => placeholders.Store(v, "DOM"));
             text = DecimalRe.Replace(text, m => placeholders.Store(m.Value, "NUM"));
             text = MultiAbbrRe.Replace(text, m => placeholders.Store(m.Value, "ABBR"));
@@ -450,6 +462,31 @@ namespace Spintax.Core
                 output = output.Replace(key, value);
             return output;
         }
+
+        /// <summary>
+        /// How much of a <see cref="DotTokenRe"/> match the reference's code-point classes take:
+        /// the dot, a letter or number, then letters, numbers, <c>_</c>, <c>.</c>, <c>-</c>. 0 when
+        /// the first code point after the dot is neither (an astral symbol), so nothing is shielded.
+        /// </summary>
+        private static int DotTokenLength(string m)
+        {
+            var i = 1;
+            while (i < m.Length)
+            {
+                var ch = m[i];
+                var width = char.IsHighSurrogate(ch) && i + 1 < m.Length && char.IsLowSurrogate(m[i + 1]) ? 2 : 1;
+                var tail = i > 1 && (ch == '_' || ch == '.' || ch == '-');
+                if (!tail && !IsLetterOrNumber(CharUnicodeInfo.GetUnicodeCategory(m, i))) break;
+                i += width;
+            }
+            return i == 1 ? 0 : i;
+        }
+
+        private static bool IsLetterOrNumber(UnicodeCategory c) =>
+            c == UnicodeCategory.UppercaseLetter || c == UnicodeCategory.LowercaseLetter
+            || c == UnicodeCategory.TitlecaseLetter || c == UnicodeCategory.ModifierLetter
+            || c == UnicodeCategory.OtherLetter || c == UnicodeCategory.DecimalDigitNumber
+            || c == UnicodeCategory.LetterNumber || c == UnicodeCategory.OtherNumber;
 
         /// <summary>A URI keeps its trailing sentence punctuation outside the placeholder.</summary>
         private static string StoreWithTrailingPunct(Placeholders placeholders, string value, string prefix)

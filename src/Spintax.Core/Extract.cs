@@ -27,11 +27,15 @@ namespace Spintax.Core
 
         public static ExtractResult ExtractFromSource(string src)
         {
-            var text = Parser.StripComments(src);
+            // The parser's projection: comments removed, spans encoded, so nothing inside a span is reported.
+            var text = Verbatim.Project(src).Text;
 
             var sets = Collect(text, SetDefRe, fold: true);
             var defs = Collect(text, DefDefRe, fold: true);
-            var includes = Collect(text, IncludeRe, fold: false);
+            // A span in a ref is reported decoded (ADR 0001 rule 6) — the host never sees a token —
+            // and de-duplicated after decoding, since that is the name the host resolves.
+            var includes = new OrderedSet();
+            foreach (var r in Collect(text, IncludeRe, fold: false)) includes.Add(Verbatim.Decode(r));
 
             // Drop each `#set`/`#def … =` LHS (keep the value) so a definition target is not a ref.
             var body = DefinitionLhsRe.Replace(text, "");
@@ -39,7 +43,7 @@ namespace Spintax.Core
             AddAll(refs, body, VariableRe, fold: true);
             AddAll(refs, body, ConditionalRefRe, fold: true);
 
-            return new ExtractResult(refs.Items, sets, defs, includes);
+            return new ExtractResult(refs.Items, sets, defs, includes.Items);
         }
 
         private static IReadOnlyList<string> Collect(string text, Regex re, bool fold)

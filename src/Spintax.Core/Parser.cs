@@ -120,19 +120,22 @@ namespace Spintax.Core
             JsText.LineStart + @"[ \t]*#(set|def)[ \t]+%(" + Word + @"+)%[ \t]*=[ \t]*(" + JsText.Dot + @"*?)[ \t]*\r?" + JsText.LineEnd);
 
         private static readonly Regex ConditionalNameRe = new Regex(@"\G[A-Za-z_]" + Word + "*");
-        private static readonly Regex CommentRe = new Regex(@"/#[\s\S]*?#/");
         private static readonly Regex BlankLinesRe = new Regex("\n{3,}");
 
         private const string PluralPrefix = "plural ";
 
         /// <summary>
-        /// Parse a full template: sanitise (stray sentinels out), strip comments, extract
-        /// directives, build the tree. <see cref="ParsedAst.Source"/> keeps the ORIGINAL text —
-        /// the validator places diagnostics on the bytes the author wrote.
+        /// Parse a full template: project it (comments removed, <c>/! … !/</c> spans encoded,
+        /// reserved ranges stripped outside spans — see <see cref="Verbatim.Project"/>), extract
+        /// directives, build the tree. This is the one door from author source into a tree, the
+        /// template's and every <c>#include</c> body's, and it sanitises: a sentinel an author typed
+        /// outside a span cannot survive to be rewritten into a brace by the safety-restore.
+        /// <see cref="ParsedAst.Source"/> keeps the ORIGINAL text — the validator places
+        /// diagnostics on the bytes the author wrote.
         /// </summary>
         public static ParsedAst ParseTemplate(string src)
         {
-            var d = ExtractDirectives(StripComments(Shield.StripSentinels(src)));
+            var d = ExtractDirectives(Verbatim.Project(src).Text);
             return new ParsedAst(src, d.SetDefs, d.DefDefs, ParseSequence(d.Body));
         }
 
@@ -168,9 +171,6 @@ namespace Spintax.Core
 
             return new ExtractedDirectives(BlankLinesRe.Replace(stripped, "\n\n"), setDefs, defDefs, occurrences);
         }
-
-        /// <summary>Remove <c>/# … #/</c> block comments (non-greedy, spans newlines).</summary>
-        public static string StripComments(string text) => CommentRe.Replace(text, "");
 
         // ── the tree ─────────────────────────────────────────────────────────────────────
 

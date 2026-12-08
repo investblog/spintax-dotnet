@@ -73,6 +73,9 @@ namespace Spintax.Core
             });
             counts["set"] = ast.SetDefs.Count;
             counts["include"] = includeCount;
+            // `/! … !/` spans are text in the tree; the scan counts them, the empty one included
+            // (ADR 0001 rule 10).
+            counts["verbatim"] = Verbatim.Project(ast.Source).Spans;
             return counts;
         }
 
@@ -138,7 +141,7 @@ namespace Spintax.Core
             // post-process (if on) → mandatory neutralize restore.
             var o = options ?? new RenderOptions();
             var ctx = new RenderCtx(
-                o.Context ?? new Dictionary<string, string>(),
+                RuntimeValues(o.Context),
                 rng,
                 o.Locale ?? "",
                 o.IncludeResolver,
@@ -150,7 +153,40 @@ namespace Spintax.Core
                 o.OnPluralError);
             var output = Renderer.RenderAst(ast, ctx);
             if (o.PostProcess) output = PostProcessor.PostProcess(output, ctx.Locale);
-            return Shield.SafetyRestore(output);
+            // The safety-restore always runs, post-process or not; then the `/! … !/` spans come
+            // back, last of all, so neither stage saw their content (ADR 0001 rule 7).
+            return Verbatim.Decode(Shield.SafetyRestore(output));
+        }
+
+        /// <summary>
+        /// The runtime context as the render sees it: the span range stripped from every value, so
+        /// data cannot carry a ready-made token past the template's sanitising (ADR 0001 rule 4).
+        /// A value keeps the neutralize sentinels — those are how a host shields it. The caller's
+        /// map is returned as it is when no value needs stripping.
+        /// </summary>
+        internal static IReadOnlyDictionary<string, string> RuntimeValues(IReadOnlyDictionary<string, string>? context)
+        {
+            if (context is null) return new Dictionary<string, string>();
+            Dictionary<string, string>? stripped = null;
+            foreach (var kv in context)
+            {
+                var value = Verbatim.StripSpanRange(kv.Value);
+                if (ReferenceEquals(value, kv.Value)) continue;
+                stripped ??= CopyOf(context);
+                stripped[kv.Key] = value;
+            }
+            return stripped ?? context;
+        }
+
+        private static Dictionary<string, string> CopyOf(IReadOnlyDictionary<string, string> context)
+        {
+            // The caller's comparer is kept when there is one to keep; keys are lower-cased later
+            // (BuildVars), so a lookup never depends on it.
+            var copy = context is Dictionary<string, string> d
+                ? new Dictionary<string, string>(d.Comparer)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var kv in context) copy[kv.Key] = kv.Value;
+            return copy;
         }
 
         /// <summary>The seeded RNG the public <see cref="Render"/> uses — exposed to the facade so a parsed tree can be rendered with a seed.</summary>
