@@ -58,7 +58,20 @@ namespace Spintax.Corpus
                 Locale = c.Locale,
                 PostProcess = c.PostProcess ?? true,
                 Seed = c.Kind == "rng" ? c.SeedText : null,
+                IncludeResolver = IncludeResolver(c.Includes),
             };
+        }
+
+        /// <summary>
+        /// A case's <c>includes</c> (ref → body) as the synchronous resolver every runner builds
+        /// from it (corpus README; spintax-js bd285e9): an absent ref is <c>null</c>. No map, no
+        /// resolver — includes stay disabled, as they are for every other case.
+        /// </summary>
+        private static Func<string, string?>? IncludeResolver(Dictionary<string, string>? includes)
+        {
+            if (includes is null) return null;
+            var map = new Dictionary<string, string>(includes, StringComparer.Ordinal);
+            return r => map.TryGetValue(r, out var body) ? body : null;
         }
 
         private static string Render(CorpusCase c)

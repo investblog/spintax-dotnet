@@ -19,6 +19,7 @@ namespace Spintax.Corpus
         [JsonPropertyName("context")] public Dictionary<string, string>? Context { get; set; }
         [JsonPropertyName("locale")] public string? Locale { get; set; }
         [JsonPropertyName("knownIncludes")] public List<string>? KnownIncludes { get; set; }
+        [JsonPropertyName("includes")] public Dictionary<string, string>? Includes { get; set; }
         [JsonPropertyName("neutralizeContext")] public List<string>? NeutralizeContext { get; set; }
         [JsonPropertyName("seed")] public JsonElement? Seed { get; set; }
         [JsonPropertyName("postProcess")] public bool? PostProcess { get; set; }
