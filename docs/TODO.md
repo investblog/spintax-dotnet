@@ -75,8 +75,9 @@ project: spintax-dotnet
       the `Census` change), the budget charges decoded content (a 300 000-character span referenced
       three times expands fully, 900 001 as in the reference), validator positions map back to the
       source after a comment or a span (expected values measured with the reference's dist), and a
-      dot token reads code points (`.<U+10428>x` was spaced here and shielded there — fixed). **Not
-      released**, no version bump: the README's *Unreleased* section is the draft tag annotation.
+      dot token reads code points (`.<U+10428>x` was spaced here and shielded there — fixed). Released as
+      **`0.2.0`** (2026-12-09): a minor, not a patch, by the owner's choice — a new syntax construct
+      and a reserved code-point range that strips input are more than a behaviour fix.
 - [ ] **The separator's letter test still reads the HOST's Unicode tables.** Raised by the
       Codex review of #3: `IsPaddedSeparator` asks `CharUnicodeInfo`, so a letter newer than
       the runtime's tables (U+31350, Unicode 15+, on net472) is not a letter here and a mixed

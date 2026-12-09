@@ -162,29 +162,6 @@ The corpus is read from `SPINTAX_FIXTURES` or the sibling checkout — never ven
 run. Why two targets: `docs/decisions/0002` — a .NET Framework host that compiles snippets
 against the dll has no `netstandard.dll`, so the `net472` build is the one that ships there.
 
-## Unreleased
-
-Not yet on NuGet; the release note is the tag annotation (`RELEASING.md`), so this section is its
-draft and goes when the version ships. Catches up with `@spintax/core` 0.13.0 and 0.14.0
-([#5](https://github.com/investblog/spintax-dotnet/issues/5)):
-
-- **Verbatim span `/! … !/`** — the content is emitted byte for byte, untouched by the parser and
-  by the post-process; the ADR is `spintax-js/docs/decisions/0001-verbatim-span.md`. A span is
-  encoded in place as a token in Supplementary Private Use Area-A (U+F0000–U+F1FFF) and decoded
-  last, after the safety-restore. That range is now **reserved**: it is stripped from template
-  text outside spans and from every `Context` value. An `#include` ref holding a span reaches the
-  resolver decoded, and `Extract` reports it decoded.
-- New warning **`verbatim.unclosed`**, and `Analyze().Constructs["verbatim"]` counts spans. Every
-  diagnostic after a comment or a span is now placed on the author's source — positions used to
-  shift after a comment.
-- `Combinations` counts a span as one way; `MaxLength` measures its decoded content.
-- Post-process: a token that starts with a dot (`.NET`, `.gitignore`, `.5`) is no longer split as
-  a sentence end, and `end .Next` is therefore no longer repaired; `(https://)` stays whole; under
-  locale `tr` / `az` a sentence opening on `i` takes U+0130; U+0131 upper-cases to `I` in every
-  locale, and U+017F to `S` on net472 as on net8.
-
-No public signature changed. Corpus 489/489 on net8.0 and net472.
-
 ## License
 
 [MIT](LICENSE). The WordPress plugin remains GPL; MIT/Expat is GPL-compatible.
